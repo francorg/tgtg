@@ -11,7 +11,7 @@ from telegram.error import BadRequest
 
 from tgtg_scanner.errors import AppriseConfigurationError
 from tgtg_scanner.models import Config, Cron, Favorites, Item, Reservations
-from tgtg_scanner.models.reservations import Order, OrderRequest, Reservation
+from tgtg_scanner.models.reservations import Order, OrderRequest, Reservation, StartupReservations
 from tgtg_scanner.notifiers.apprise import Apprise
 from tgtg_scanner.notifiers.console import Console
 from tgtg_scanner.notifiers.discord import Discord
@@ -553,3 +553,30 @@ def test_telegram_order_button_failure_with_late_answer_can_retry(reservations: 
     asyncio.run(telegram._order_now(first, request))
     asyncio.run(telegram._order_now(_callback_update("123456"), request))
     assert reservations.order_now.call_count == 2  # type: ignore[attr-defined]
+
+
+def test_telegram_startup_reservations_message(reservations: Reservations, favorites: Favorites):
+    telegram = _telegram_for_orders(reservations, favorites)
+    telegram._send_message = AsyncMock()  # type: ignore[method-assign]
+    summary = StartupReservations([Reservation("1", 6, "Store A"), Reservation("2", 2, "Store B")])
+    asyncio.run(telegram._send(summary))
+    telegram._send_message.assert_awaited_once()
+    assert telegram._send_message.await_args is not None
+    message = telegram._send_message.await_args.args[0]
+    assert "Reservations created on startup" in message
+    assert "• 6 × Store A" in message
+    assert "• 2 × Store B" in message
+
+
+def test_startup_reservations_are_queued_and_ignored_by_item_only_notifiers(
+    reservations: Reservations, favorites: Favorites, capsys: pytest.CaptureFixture
+):
+    config = Config()
+    config.console.enabled = True
+    config.console.cron = Cron()
+    console = Console(config, reservations, favorites)
+    console.thread = MagicMock(is_alive=lambda: True)  # do not start the notifier thread
+    console.send(StartupReservations([Reservation("1", 6, "Store A")]))
+    assert console.queue.qsize() == 1
+    console._send(console.queue.get_nowait())  # type: ignore[arg-type]
+    assert capsys.readouterr().out == ""

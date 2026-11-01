@@ -105,6 +105,24 @@ Only the chats listed in `ChatIDs` can use the button.
 To hide the button, set `ReserveButton = false` in the `[TELEGRAM]` section of `config.ini`
 or the environment variable `TELEGRAM_RESERVE_BUTTON=false`.
 
+### Reserve on startup
+
+With the `ReserveItems` option (`RESERVE_ITEMS` as environment variable) the scanner creates reservations right after it logged in to Too Good To Go.
+This is the same as clicking on the item in the `/reserve` menu, e.g.
+
+```ini
+[MAIN]
+ReserveItems = 1234567:2, 2345678
+```
+
+reserves 2 bags of item `1234567` and 1 bag of item `2345678` (the amount defaults to 1).
+The bags are ordered as soon as they are available.
+Items that are not in your favorites are scanned in addition.
+Unknown item IDs are logged and skipped.
+The Telegram bot sends one message listing the reservations that were created.
+Other notifiers do not send anything for reservations.
+As with a manual reservation, they stay queued until you cancel them, e.g. with `/cancelallreservations`.
+
 **Important!**
 Certain stores may have a maximum limit on bags per customer.
 The scanner reserves as many bags as the limit allows and keeps the rest in your queue.
