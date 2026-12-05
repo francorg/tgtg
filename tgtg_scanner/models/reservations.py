@@ -120,6 +120,8 @@ class Reservations:
         for amount in range(max(max_amount, 1), 0, -1):
             try:
                 res = self.client.create_order(item_id, amount)
+                if not res.get("id"):
+                    raise ValueError("Order response did not contain an order ID")
             except Exception as exc:
                 log.debug("Order of %s x %s failed: %s", amount, display_name, exc)
                 last_exc = exc

@@ -128,3 +128,40 @@ def test_make_orders_keeps_ordering_remainder_after_each_expiry(reservations: Re
         reservations.make_orders({"123": Item(tgtg_item)}, lambda res: ordered.append(res.amount))
     assert ordered == [2, 2, 2]
     assert reservations.reservation_query == []
+
+
+def test_notification_failure_does_not_repeat_order(reservations: Reservations, test_item: Item):
+    reservations.client.create_order.return_value = {"id": "order-1"}
+    callback = MagicMock(side_effect=RuntimeError("Notifier unavailable"))
+    reservations.reserve(test_item.item_id, test_item.display_name)
+
+    reservations.make_orders({test_item.item_id: test_item}, callback)
+    reservations.make_orders({test_item.item_id: test_item}, callback)
+
+    reservations.client.create_order.assert_called_once_with(test_item.item_id, 1)
+    assert reservations.reservation_query == []
+    assert "order-1" in reservations.active_orders
+
+
+def test_failed_order_stays_queued(reservations: Reservations, test_item: Item):
+    reservations.client.create_order.side_effect = RuntimeError("API unavailable")
+    callback = MagicMock()
+    reservations.reserve(test_item.item_id, test_item.display_name)
+
+    reservations.make_orders({test_item.item_id: test_item}, callback)
+
+    assert len(reservations.reservation_query) == 1
+    assert reservations.active_orders == {}
+    callback.assert_not_called()
+
+
+def test_order_without_id_is_not_confirmed(reservations: Reservations, test_item: Item):
+    reservations.client.create_order.return_value = {}
+    callback = MagicMock()
+    reservations.reserve(test_item.item_id, test_item.display_name)
+
+    reservations.make_orders({test_item.item_id: test_item}, callback)
+
+    assert len(reservations.reservation_query) == 1
+    assert reservations.active_orders == {}
+    callback.assert_not_called()
