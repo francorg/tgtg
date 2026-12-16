@@ -112,16 +112,44 @@ This is the same as clicking on the item in the `/reserve` menu, e.g.
 
 ```ini
 [MAIN]
-ReserveItems = 1234567:2, 2345678
+ReserveItems = 1234567:2, 2345678, 3456789:2:3
 ```
 
-reserves 2 bags of item `1234567` and 1 bag of item `2345678` (the amount defaults to 1).
+reserves 2 bags of item `1234567`, 1 bag of item `2345678` (the amount defaults to 1)
+and 2 bags of item `3456789` for 3 cycles (see [Reserve again after release](#reserve-again-after-release)).
 The bags are ordered as soon as they are available.
 Items that are not in your favorites are scanned in addition.
 Unknown item IDs are logged and skipped.
 The Telegram bot sends one message listing the reservations that were created.
 Other notifiers do not send anything for reservations.
 As with a manual reservation, they stay queued until you cancel them, e.g. with `/cancelallreservations`.
+
+### Reserve again after release
+
+Too Good To Go holds a reservation for 5 minutes and then releases the bags.
+With `ReserveCycles` (`RESERVE_CYCLES` as environment variable) the scanner reserves the same bags again after they are released,
+until they have been reserved the given number of times. The default `1` reserves them once.
+
+```ini
+[MAIN]
+ReserveCycles = 2
+```
+
+This applies to the `/reserve` and `/reserveall` menus, the Reserve button and `ReserveItems`.
+A third value in `ReserveItems` (`item_id:amount:cycles`) overrides `ReserveCycles` for that item.
+
+After each order, the scanner waits until the available bags of the item go up by at least the reserved amount
+from one scan to the next, which means the reservation has been released, and then orders the bags again in the same scan.
+For example, with 2 bags for 2 cycles: 5 bags come out, the scanner reserves 2 and 3 are left.
+When the 2 bags are released and the available bags go from 3 to 5, it reserves 2 bags again.
+
+- Paid bags are not released, so they are not reserved again.
+- If fewer bags can be ordered, the missing bags stay in the queue and are ordered when they become available.
+- If the bags are released and someone else buys some in the same interval between two scans, the increase is too small
+  and the renewal waits for the next large enough increase.
+- If the store adds at least as many bags as you reserved while you still hold yours, they are reserved again too early.
+- Waiting renewals are marked with ⏸ in `/reservations`. Cancelling an order in `/orders` also cancels its renewal.
+- The Telegram messages show the cycle, e.g. `(cycle 2/3)`.
 
 **Important!**
 Certain stores may have a maximum limit on bags per customer.
