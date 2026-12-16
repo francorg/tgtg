@@ -142,7 +142,36 @@ def test_reserve_items_env(monkeypatch: pytest.MonkeyPatch):
     assert Config().reserve_items == {"123": 2, "456": 1}
 
 
-@pytest.mark.parametrize("value", ["123:x", "123:0", ":2", "123:-1"])
+def test_reserve_items_cycles_ini():
+    with tempfile.NamedTemporaryFile(delete=not IS_WINDOWS) as temp_file:
+        temp_file.write(b"[MAIN]\nReserveItems = 123:2:3, 456, 789::2\nReserveCycles = 2\n")
+        temp_file.seek(0)
+        config = Config(temp_file.name)
+        assert config.reserve_items == {"123": 2, "456": 1, "789": 1}
+        assert config.reserve_item_cycles == {"123": 3, "789": 2}
+        assert config.reserve_cycles == 2
+
+
+def test_reserve_cycles_defaults():
+    config = Config()
+    assert (config.reserve_cycles, config.reserve_item_cycles) == (1, {})
+
+
+def test_reserve_cycles_env(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("RESERVE_ITEMS", "123:2:4")
+    monkeypatch.setenv("RESERVE_CYCLES", "3")
+    config = Config()
+    assert (config.reserve_item_cycles, config.reserve_cycles) == ({"123": 4}, 3)
+
+
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_reserve_cycles_invalid(monkeypatch: pytest.MonkeyPatch, value: str):
+    monkeypatch.setenv("RESERVE_CYCLES", value)
+    with pytest.raises(ConfigurationError):
+        Config()
+
+
+@pytest.mark.parametrize("value", ["123:x", "123:0", ":2", "123:-1", "123:1:0", "123:1:x", "123:1:2:3"])
 def test_reserve_items_invalid(monkeypatch: pytest.MonkeyPatch, value: str):
     monkeypatch.setenv("RESERVE_ITEMS", value)
     with pytest.raises(ConfigurationError):

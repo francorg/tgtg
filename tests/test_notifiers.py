@@ -580,3 +580,13 @@ def test_startup_reservations_are_queued_and_ignored_by_item_only_notifiers(
     assert console.queue.qsize() == 1
     console._send(console.queue.get_nowait())  # type: ignore[arg-type]
     assert capsys.readouterr().out == ""
+
+
+def test_telegram_messages_show_cycles(reservations: Reservations, favorites: Favorites):
+    telegram = _telegram_for_orders(reservations, favorites)
+    telegram._send_message = AsyncMock()  # type: ignore[method-assign]
+    asyncio.run(telegram._send(Reservation("1", 2, "Store A", cycles=3, cycle=2)))
+    assert telegram._send_message.await_args is not None
+    assert "2 × Store A are reserved for 5 minutes \\(cycle 2/3\\)" in telegram._send_message.await_args.args[0]
+    asyncio.run(telegram._send(StartupReservations([Reservation("1", 2, "Store A", cycles=3)])))
+    assert "• 2 × Store A \\(3 cycles\\)" in telegram._send_message.await_args.args[0]

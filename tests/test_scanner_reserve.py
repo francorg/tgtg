@@ -64,3 +64,15 @@ def test_reserve_configured_items_no_notification_when_nothing_reserved(tgtg_ite
     scanner.tgtg_client.get_item.side_effect = TgtgAPIError(404, b"not found")
     scanner._reserve_configured_items()
     scanner.notifiers.send.assert_not_called()  # type: ignore[union-attr]
+
+
+def test_reserve_configured_items_with_cycles(tgtg_item: dict):
+    scanner = _scanner({"123": 2, "456": 1}, ["123", "456"], tgtg_item)
+    scanner.config.reserve_item_cycles = {"123": 3}
+    scanner.reservations = Reservations(scanner.tgtg_client, cycles=2)
+    scanner._reserve_configured_items()
+    name = tgtg_item["display_name"]
+    assert scanner.reservations.reservation_query == [
+        Reservation("123", 2, name, cycles=3),
+        Reservation("456", 1, name, cycles=2),
+    ]

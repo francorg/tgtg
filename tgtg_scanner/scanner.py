@@ -57,7 +57,7 @@ class Scanner:
         self.notifiers: Notifiers | None = None
         self.location: Location | None = None
         self.tgtg_client = self._build_client(config)
-        self.reservations = Reservations(self.tgtg_client)
+        self.reservations = Reservations(self.tgtg_client, cycles=self.config.reserve_cycles)
         self.favorites = Favorites(self.tgtg_client)
 
     @staticmethod
@@ -132,8 +132,9 @@ class Scanner:
                 continue
             if item_id not in favorite_ids:
                 self.item_ids.add(item_id)
-            self.reservations.reserve(item_id, item.display_name, amount)
-            reserved.append(Reservation(item_id, amount, item.display_name))
+            cycles = self.config.reserve_item_cycles.get(item_id, self.reservations.cycles)
+            self.reservations.reserve(item_id, item.display_name, amount, cycles)
+            reserved.append(Reservation(item_id, amount, item.display_name, cycles))
             log.info("Reserved %s x %s from config", amount, item.display_name)
         if reserved and self.notifiers:
             self.notifiers.send(StartupReservations(reserved))

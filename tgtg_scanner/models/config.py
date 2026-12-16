@@ -80,23 +80,46 @@ class BaseConfig(ABC):
                 raise ConfigurationError(f"Invalid JSON value for {section}.{key} - {err}") from err
 
     @staticmethod
-    def _parse_reserve_items(value: str, key: str) -> dict[str, int]:
-        """Parse 'item_id:amount, item_id' into {item_id: amount}; amount defaults to 1."""
-        items: dict[str, int] = {}
+    def _parse_reserve_entries(value: str, key: str) -> list[tuple[str, int, int | None]]:
+        """Parse 'item_id:amount:cycles, item_id:amount, item_id' into (item_id, amount, cycles) tuples.
+
+        amount defaults to 1, cycles to None (use ReserveCycles).
+        """
+        entries: list[tuple[str, int, int | None]] = []
         for entry in value.split(","):
             entry = entry.strip()
             if not entry:
                 continue
-            item_id, _, amount = entry.partition(":")
-            item_id = item_id.strip()
+            parts = [part.strip() for part in entry.split(":")]
+            if len(parts) > 3:
+                raise ConfigurationError(
+                    f"Invalid {key} entry '{entry}', expected item_id:amount:cycles with amount and cycles >= 1"
+                )
+            item_id = parts[0]
             try:
-                count = int(amount) if amount.strip() else 1
+                count = int(parts[1]) if len(parts) > 1 and parts[1] else 1
+                cycles = int(parts[2]) if len(parts) > 2 and parts[2] else None
             except ValueError as err:
                 raise ConfigurationError(f"Invalid amount in {key} entry '{entry}' - {err}") from err
-            if not item_id or count < 1:
-                raise ConfigurationError(f"Invalid {key} entry '{entry}', expected item_id:amount with amount >= 1")
+            if not item_id or count < 1 or (cycles is not None and cycles < 1):
+                raise ConfigurationError(
+                    f"Invalid {key} entry '{entry}', expected item_id:amount:cycles with amount and cycles >= 1"
+                )
+            entries.append((item_id, count, cycles))
+        return entries
+
+    @staticmethod
+    def _parse_reserve_items(value: str, key: str) -> dict[str, int]:
+        """Parse 'item_id:amount:cycles, item_id' into {item_id: amount}; amount defaults to 1."""
+        items: dict[str, int] = {}
+        for item_id, count, _ in BaseConfig._parse_reserve_entries(value, key):
             items[item_id] = items.get(item_id, 0) + count
         return items
+
+    @staticmethod
+    def _parse_reserve_item_cycles(value: str, key: str) -> dict[str, int]:
+        """Parse 'item_id:amount:cycles, item_id' into {item_id: cycles} for the entries that set cycles."""
+        return {item_id: cycles for item_id, _, cycles in BaseConfig._parse_reserve_entries(value, key) if cycles is not None}
 
     def _ini_get_cron(self, parser: configparser.ConfigParser, section: str, key: str, attr: str):
         value = parser.get(section, key, fallback=None)
@@ -558,6 +581,8 @@ class Config(BaseConfig):
     file: str | None = None
     item_ids: list[str] = field(default_factory=list)
     reserve_items: dict[str, int] = field(default_factory=dict)
+    reserve_item_cycles: dict[str, int] = field(default_factory=dict)
+    reserve_cycles: int = 1
     sleep_time: int = 60
     schedule_cron: Cron = field(default_factory=Cron)
     debug: bool = False
@@ -625,6 +650,9 @@ class Config(BaseConfig):
 
             log.info("Loaded config from environment variables")
 
+        if self.reserve_cycles < 1:
+            raise ConfigurationError("ReserveCycles must be at least 1")
+
         self.token_path = getenv("TGTG_TOKEN_PATH")
         self._load_tokens()
         self.set_locale()
@@ -642,6 +670,8 @@ class Config(BaseConfig):
         value = parser.get("MAIN", "ReserveItems", fallback=None)
         if value is not None:
             self.reserve_items = self._parse_reserve_items(value, "MAIN.ReserveItems")
+            self.reserve_item_cycles = self._parse_reserve_item_cycles(value, "MAIN.ReserveItems")
+        self._ini_get_int(parser, "MAIN", "ReserveCycles", "reserve_cycles")
         self._ini_get_int(parser, "MAIN", "SleepTime", "sleep_time")
         self._ini_get_cron(parser, "MAIN", "ScheduleCron", "schedule_cron")
         self._ini_get_boolean(parser, "MAIN", "Debug", "debug")
@@ -661,6 +691,8 @@ class Config(BaseConfig):
         value = getenv("RESERVE_ITEMS")
         if value is not None:
             self.reserve_items = self._parse_reserve_items(value, "RESERVE_ITEMS")
+            self.reserve_item_cycles = self._parse_reserve_item_cycles(value, "RESERVE_ITEMS")
+        self._env_get_int("RESERVE_CYCLES", "reserve_cycles")
         self._env_get_int("SLEEP_TIME", "sleep_time")
         self._env_get_cron("SCHEDULE_CRON", "schedule_cron")
         self._env_get_boolean("DEBUG", "debug")
