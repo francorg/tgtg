@@ -585,8 +585,16 @@ def test_startup_reservations_are_queued_and_ignored_by_item_only_notifiers(
 def test_telegram_messages_show_cycles(reservations: Reservations, favorites: Favorites):
     telegram = _telegram_for_orders(reservations, favorites)
     telegram._send_message = AsyncMock()  # type: ignore[method-assign]
-    asyncio.run(telegram._send(Reservation("1", 2, "Store A", cycles=3, cycle=2)))
+    asyncio.run(telegram._send(Reservation("1", 3, "Store A", cycles=3, cycle=2)))
     assert telegram._send_message.await_args is not None
-    assert "2 × Store A are reserved for 5 minutes \\(cycle 2/3\\)" in telegram._send_message.await_args.args[0]
-    asyncio.run(telegram._send(StartupReservations([Reservation("1", 2, "Store A", cycles=3)])))
-    assert "• 2 × Store A \\(3 cycles\\)" in telegram._send_message.await_args.args[0]
+    assert telegram._send_message.await_args.args[0] == "3b × 2/3c × Store A reserved for 5 minutes"
+    asyncio.run(telegram._send(StartupReservations([Reservation("1", 3, "Store A", cycles=3), Reservation("2", 1, "B")])))
+    assert "• 3b × 3c × Store A\n• B" in telegram._send_message.await_args.args[0]
+
+
+@pytest.mark.parametrize(
+    ("amount", "cycles", "cycle", "expected"),
+    [(1, 1, None, "X"), (2, 1, 1, "2 × X"), (1, 2, None, "1b × 2c × X"), (3, 3, 2, "3b × 2/3c × X")],
+)
+def test_telegram_with_cycles(amount: int, cycles: int, cycle: int | None, expected: str):
+    assert Telegram._with_cycles("X", amount, cycles, cycle) == expected

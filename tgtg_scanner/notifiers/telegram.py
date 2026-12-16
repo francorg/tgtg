@@ -245,20 +245,15 @@ class Telegram(Notifier):
                     ]
                 )
         elif isinstance(item, Reservation):
-            message = escape_markdown(
-                (
-                    f"{Telegram._with_amount(item.display_name, item.amount)} are reserved for 5 minutes"
-                    if item.amount > 1
-                    else f"{item.display_name} is reserved for 5 minutes"
-                )
-                + Telegram._cycle_suffix(item.cycle, item.cycles),
-                version=2,
-            )
+            if item.cycles > 1:
+                text = f"{Telegram._with_cycles(item.display_name, item.amount, item.cycles, item.cycle)} reserved for 5 minutes"
+            elif item.amount > 1:
+                text = f"{Telegram._with_amount(item.display_name, item.amount)} are reserved for 5 minutes"
+            else:
+                text = f"{item.display_name} is reserved for 5 minutes"
+            message = escape_markdown(text, version=2)
         elif isinstance(item, StartupReservations):
-            lines = [
-                f"• {Telegram._with_amount(res.display_name, res.amount)}" + (f" ({res.cycles} cycles)" if res.cycles > 1 else "")
-                for res in item.reservations
-            ]
+            lines = [f"• {Telegram._with_cycles(res.display_name, res.amount, res.cycles)}" for res in item.reservations]
             message = escape_markdown("Reservations created on startup:\n" + "\n".join(lines), version=2)
         else:
             return
@@ -363,8 +358,7 @@ class Telegram(Notifier):
             [
                 InlineKeyboardButton(
                     Telegram._shorten_with_ellipsis(
-                        Telegram._with_amount(reservation.display_name, reservation.amount)
-                        + Telegram._cycle_suffix(reservation.cycle, reservation.cycles)
+                        Telegram._with_cycles(reservation.display_name, reservation.amount, reservation.cycles)
                         + (" ⏸" if reservation.waiting else "")
                     ),
                     callback_data=reservation,
@@ -572,8 +566,7 @@ class Telegram(Notifier):
         log.info('Ordered %s x "%s"', order.amount, order.display_name)
         await Telegram._answer(
             query,
-            f"Reserved {Telegram._with_amount(order.display_name, order.amount)} for 5 minutes"
-            + Telegram._cycle_suffix(order.cycle, order.cycles),
+            f"Reserved {Telegram._with_cycles(order.display_name, order.amount, order.cycles, order.cycle)} for 5 minutes",
             show_alert=True,
         )
         try:
@@ -672,9 +665,15 @@ class Telegram(Notifier):
         return f"{amount} × {display_name}" if amount > 1 else display_name
 
     @staticmethod
-    def _cycle_suffix(cycle: int, cycles: int) -> str:
-        """Reservation round, e.g. " (cycle 2/3)", if the bags are reserved more than once"""
-        return f" (cycle {cycle}/{cycles})" if cycles > 1 else ""
+    def _with_cycles(display_name: str, amount: int, cycles: int, cycle: int | None = None) -> str:
+        """Bags and cycles in short form, e.g. "3b × 3c × Bakery", or "3b × 2/3c × Bakery" with the current cycle.
+
+        Falls back to _with_amount if the bags are reserved only once.
+        """
+        if cycles <= 1:
+            return Telegram._with_amount(display_name, amount)
+        rounds = f"{cycle}/{cycles}" if cycle is not None else str(cycles)
+        return f"{amount}b × {rounds}c × {display_name}"
 
     @staticmethod
     def _shorten_with_ellipsis(text: str, length: int = MAX_BUTTON_TEXT_LENGTH) -> str:

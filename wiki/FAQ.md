@@ -149,7 +149,9 @@ When the 2 bags are released and the available bags go from 3 to 5, it reserves 
   and the renewal waits for the next large enough increase.
 - If the store adds at least as many bags as you reserved while you still hold yours, they are reserved again too early.
 - Waiting renewals are marked with ⏸ in `/reservations`. Cancelling an order in `/orders` also cancels its renewal.
-- The Telegram messages show the cycle, e.g. `(cycle 2/3)`.
+- The Telegram messages show bags (`b`) and cycles (`c`) in short form: `3b × 3c × Bakery` on startup and in `/reservations`,
+  `3b × 2/3c × Bakery reserved for 5 minutes` with the current cycle when bags are reserved.
+  With a single cycle the messages are unchanged.
 
 **Important!**
 Certain stores may have a maximum limit on bags per customer.
