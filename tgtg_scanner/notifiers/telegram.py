@@ -358,7 +358,11 @@ class Telegram(Notifier):
             [
                 InlineKeyboardButton(
                     Telegram._shorten_with_ellipsis(
-                        Telegram._with_cycles(reservation.display_name, reservation.amount, reservation.cycles)
+                        Telegram._with_cycles(
+                            reservation.display_name,
+                            reservation.target if reservation.cycles > 1 else reservation.amount,
+                            reservation.cycles,
+                        )
                         + (" ⏸" if reservation.waiting else "")
                     ),
                     callback_data=reservation,

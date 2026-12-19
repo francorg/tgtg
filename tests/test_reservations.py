@@ -231,6 +231,11 @@ def _orders(reservations: Reservations) -> int:
     return reservations.client.create_order.call_count  # type: ignore[attr-defined]
 
 
+def _scan(reservations: Reservations, item_id: str, *available: int, callback: MagicMock | None = None) -> None:
+    for bags in available:
+        reservations.make_orders(_state(item_id, bags), callback or MagicMock())
+
+
 def test_single_cycle_does_not_renew(reservations: Reservations):
     reservations.client.create_order.return_value = {"id": "order-1"}  # type: ignore[attr-defined]
     reservations.reserve("123", "Test Item", 2)
@@ -238,65 +243,91 @@ def test_single_cycle_does_not_renew(reservations: Reservations):
     assert reservations.reservation_query == []
 
 
+def test_single_cycle_keeps_missing_bags_queued(reservations: Reservations):
+    reservations.client.create_order.return_value = {"id": "order-1"}  # type: ignore[attr-defined]
+    reservations.reserve("123", "Test Item", 3)
+    _scan(reservations, "123", 1, 0, 1)
+    assert _orders(reservations) == 2
+    assert reservations.reservation_query[0].amount == 1
+
+
 def test_cycles_renew_when_bags_are_released(cycling: Reservations):
     callback = MagicMock()
     cycling.reserve("123", "Test Item", 2)
 
-    cycling.make_orders(_state("123", 5), callback)  # 5 out, reserves 2
+    _scan(cycling, "123", 5, callback=callback)  # 5 out, reserves 2
     callback.assert_called_once_with(Reservation("123", 2, "Test Item", cycles=2, cycle=1))
-    assert cycling.reservation_query == [Reservation("123", 2, "Test Item", cycles=2, cycle=2)]
     assert cycling.reservation_query[0].waiting
 
-    # Bags still held: the 3 others are not reserved, even if the amount changes
-    for available in (3, 2, 2):
-        cycling.make_orders(_state("123", available), callback)
+    # Bags still held: the others are not reserved, even if the amount changes
+    _scan(cycling, "123", 3, 2, 2, 3)
     assert _orders(cycling) == 1
 
-    # Our 2 bags are released: 2 -> 4, reserved again, then done
-    cycling.make_orders(_state("123", 4), callback)
+    # Our 2 bags are released: 3 -> 5, reserved again, then done
+    _scan(cycling, "123", 5, callback=callback)
     assert _orders(cycling) == 2
     callback.assert_called_with(Reservation("123", 2, "Test Item", cycles=2, cycle=2))
     assert cycling.reservation_query == []
 
 
-def test_smaller_increase_does_not_renew(cycling: Reservations):
-    cycling.reserve("123", "Test Item", 2)
-    cycling.make_orders(_state("123", 5), MagicMock())
-    cycling.make_orders(_state("123", 3), MagicMock())
-    cycling.make_orders(_state("123", 4), MagicMock())  # someone else's bag released
-    assert _orders(cycling) == 1
-    cycling.make_orders(_state("123", 6), MagicMock())  # 4 -> 6: ours
-    assert _orders(cycling) == 2
-
-
 def test_paid_bags_are_not_renewed(cycling: Reservations):
     cycling.reserve("123", "Test Item", 2)
-    cycling.make_orders(_state("123", 2), MagicMock())
-    for available in (0, 0, 0):
-        cycling.make_orders(_state("123", available), MagicMock())
+    _scan(cycling, "123", 2, 0, 0, 0)
     assert _orders(cycling) == 1
     assert cycling.reservation_query[0].waiting
 
 
-def test_partial_renewal_keeps_missing_bags_queued(cycling: Reservations):
-    cycling.client.create_order.side_effect = [  # type: ignore[attr-defined]
-        {"id": "order-1"},
-        TgtgAPIError("INSUFFICIENT_STOCK", b""),
-        {"id": "order-2"},
+def test_missing_bags_are_only_looked_for_in_their_cycle(cycling: Reservations):
+    cycling.reserve("123", "Test Item", 3)
+    _scan(cycling, "123", 1)  # only 1 of 3 bags
+    assert (cycling.reservation_query[0].amount, cycling.reservation_query[0].cycle) == (2, 1)
+    _scan(cycling, "123", 0, 1)  # released: cycle 2 looks for 3 bags again, not 2 + 3
+    request = cycling.reservation_query[0]
+    assert (request.cycle, request.amount, _orders(cycling)) == (2, 2, 2)
+    _scan(cycling, "123", 0, 1)  # released in the last cycle: done, missing bags dropped
+    assert cycling.reservation_query == []
+    assert _orders(cycling) == 2
+
+
+def test_belmarket_log_2026_12_19():
+    """3 bags x 3 cycles in a store that had only 3 bags; replays the scans of the log."""
+    client = MagicMock()
+    client.create_order.side_effect = [
+        TgtgAPIError("INSUFFICIENT_STOCK", b""),  # 10:19:58 3 available, 3 bags
+        {"id": "o1"},  # 2 bags
+        TgtgAPIError("INSUFFICIENT_STOCK", b""),  # 10:24:35 2 released, 2 bags
+        {"id": "o2"},  # 1 bag
+        TgtgAPIError("SOLD_OUT", b""),  # 10:25:37 1 shown, sold out
+        {"id": "o3"},  # 10:29:04 1 released, 1 bag
     ]
-    cycling.reserve("123", "Test Item", 2)
-    cycling.make_orders(_state("123", 2), MagicMock())
-    cycling.make_orders(_state("123", 0), MagicMock())
-    cycling.make_orders(_state("123", 2), MagicMock())
-    remaining = cycling.reservation_query
-    assert remaining == [Reservation("123", 1, "Test Item", cycles=2, cycle=2)]
-    assert not remaining[0].waiting
+    reservations = Reservations(client)
+    reservations.reserve("531590", "Belmarket", 3, cycles=3)
+    callback = MagicMock()
+    _scan(reservations, "531590", 3, 0, 0, 0, 2, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, callback=callback)
+    assert [c.args[0].cycle for c in callback.call_args_list] == [1, 2, 3]
+    assert [c.args[0].amount for c in callback.call_args_list] == [2, 1, 1]
+    assert client.create_order.call_count == 6
+    assert reservations.reservation_query == []
+
+
+def test_bags_ordered_in_a_scan_are_deducted(cycling: Reservations):
+    cycling.reserve("123", "Test Item", 2, cycles=1)
+    cycling.reserve("123", "Test Item", 1, cycles=2)
+    _scan(cycling, "123", 2)
+    assert _orders(cycling) == 1
+
+
+def test_sold_out_stops_other_orders_in_the_scan(cycling: Reservations):
+    cycling.client.create_order.side_effect = TgtgAPIError("SOLD_OUT", b"")  # type: ignore[attr-defined]
+    cycling.reserve("123", "Test Item", 2, cycles=1)
+    cycling.reserve("123", "Test Item", 1, cycles=2)
+    _scan(cycling, "123", 3)
+    assert _orders(cycling) == 1
 
 
 def test_cycles_override_per_reservation(cycling: Reservations):
     cycling.reserve("123", "Test Item", 1, cycles=3)
-    for available in (1, 0, 1, 0, 1):
-        cycling.make_orders(_state("123", available), MagicMock())
+    _scan(cycling, "123", 1, 0, 1, 0, 1)
     assert _orders(cycling) == 3
     assert cycling.reservation_query == []
 
@@ -304,20 +335,27 @@ def test_cycles_override_per_reservation(cycling: Reservations):
 def test_order_now_queues_renewal_with_default_cycles(cycling: Reservations):
     order = cycling.order_now("123", "Test Item", 2)
     assert (order.cycle, order.cycles) == (1, 2)
-    renewal = cycling.reservation_query[0]
-    assert renewal == Reservation("123", 2, "Test Item", cycles=2, cycle=2)
-    assert renewal.waiting
-    assert renewal.order_id == order.id
+    request = cycling.reservation_query[0]
+    assert (request.target, request.cycle, request.waiting, request.held) == (2, 1, True, [(order.id, 2)])
+    _scan(cycling, "123", 0, 2)
+    assert _orders(cycling) == 2
+    assert cycling.reservation_query == []
 
 
-def test_cancel_order_drops_its_renewal(cycling: Reservations):
+def test_order_now_single_cycle_queues_nothing(reservations: Reservations):
+    reservations.client.create_order.return_value = {"id": "order-1"}  # type: ignore[attr-defined]
+    reservations.order_now("123", "Test Item", 1)
+    assert reservations.reservation_query == []
+
+
+def test_cancel_order_stops_its_cycles(cycling: Reservations):
     order = cycling.order_now("123", "Test Item", 1)
     cycling.reserve("456", "Other Item")
     cycling.cancel_order(order.id)
     assert [r.item_id for r in cycling.reservation_query] == ["456"]
 
 
-def test_reserve_does_not_merge_into_waiting_renewal(cycling: Reservations):
+def test_reserve_does_not_merge_into_request_holding_bags(cycling: Reservations):
     cycling.order_now("123", "Test Item", 1)
     cycling.reserve("123", "Test Item")
-    assert [(r.amount, r.cycle, r.waiting) for r in cycling.reservation_query] == [(1, 2, True), (1, 1, False)]
+    assert [(r.target, r.waiting) for r in cycling.reservation_query] == [(1, True), (1, False)]

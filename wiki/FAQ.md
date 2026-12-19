@@ -126,7 +126,7 @@ As with a manual reservation, they stay queued until you cancel them, e.g. with 
 
 ### Reserve again after release
 
-Too Good To Go holds a reservation for 5 minutes and then releases the bags.
+Too Good To Go holds an unpaid reservation for a few minutes (up to 5) and then releases the bags.
 With `ReserveCycles` (`RESERVE_CYCLES` as environment variable) the scanner reserves the same bags again after they are released,
 until they have been reserved the given number of times. The default `1` reserves them once.
 
@@ -138,17 +138,23 @@ ReserveCycles = 2
 This applies to the `/reserve` and `/reserveall` menus, the Reserve button and `ReserveItems`.
 A third value in `ReserveItems` (`item_id:amount:cycles`) overrides `ReserveCycles` for that item.
 
-After each order, the scanner waits until the available bags of the item go up by at least the reserved amount
-from one scan to the next, which means the reservation has been released, and then orders the bags again in the same scan.
+After the first order of a cycle, the scanner waits until the available bags of the item go up by at least the amount
+of that order from one scan to the next, which means the reservation has been released.
+Then the next cycle starts in the same scan and tries to reserve the full amount again.
 For example, with 2 bags for 2 cycles: 5 bags come out, the scanner reserves 2 and 3 are left.
-When the 2 bags are released and the available bags go from 3 to 5, it reserves 2 bags again.
+When the 2 bags are released and the available bags go from 3 to 5, it reserves 2 bags again, and then it is done.
 
 - Paid bags are not released, so they are not reserved again.
-- If fewer bags can be ordered, the missing bags stay in the queue and are ordered when they become available.
+- If fewer bags can be ordered, the missing bags are only looked for until the cycle ends:
+  the next cycle tries to reserve the full amount again, and after the last cycle the reservation is removed.
+  So with 3 bags for 3 cycles there are at most 3 cycles, even if the store has fewer bags.
+- Bags ordered in a scan are deducted from the available bags for other reservations of the same item in that scan,
+  and after `SOLD_OUT` no other order for that item is sent in that scan.
 - If the bags are released and someone else buys some in the same interval between two scans, the increase is too small
-  and the renewal waits for the next large enough increase.
+  and the next cycle waits for the next large enough increase.
 - If the store adds at least as many bags as you reserved while you still hold yours, they are reserved again too early.
-- Waiting renewals are marked with ⏸ in `/reservations`. Cancelling an order in `/orders` also cancels its renewal.
+- Reservations that wait for their bags to be released are marked with ⏸ in `/reservations`.
+  Cancelling an order in `/orders` also stops its cycles.
 - The Telegram messages show bags (`b`) and cycles (`c`) in short form: `3b × 3c × Bakery` on startup and in `/reservations`,
   `3b × 2/3c × Bakery reserved for 5 minutes` with the current cycle when bags are reserved.
   With a single cycle the messages are unchanged.
