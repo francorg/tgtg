@@ -34,7 +34,8 @@ class Reservation:
     and then tries to reserve `target` bags again, until `cycles` reservations have
     been made. Bags that could not be ordered in a cycle are only looked for during
     that cycle. `cycle` is the current cycle (1 = first), `held` the orders made in
-    it as (order id, amount) and `last_seen` the bags available at the last scan.
+    it as (order id, amount) and `last_seen` the bags available at the last scan
+    (None until the first scan after the cycle's first order).
     """
 
     item_id: str
@@ -165,7 +166,9 @@ class Reservations:
             reservation.held.append((order.id, order.amount))
             reservation.amount -= order.amount
             if first_of_cycle:
-                reservation.last_seen = available[reservation.item_id]
+                # TGTG may still list the ordered bags for a while, so the next scan
+                # becomes the reference for the release instead of a computed value.
+                reservation.last_seen = None
             if reservation.amount <= 0 and reservation.cycle >= reservation.cycles:
                 done.append(reservation)
             elif first_of_cycle and reservation.cycle < reservation.cycles:

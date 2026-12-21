@@ -310,6 +310,26 @@ def test_belmarket_log_2026_12_19():
     assert reservations.reservation_query == []
 
 
+def test_belmarket_log_2026_12_21():
+    """TGTG still listed the 3 reserved bags one scan later; that must not count as a release."""
+    client = MagicMock()
+    client.create_order.side_effect = [
+        {"id": "o1"},  # 10:06:31 3 available, 3 bags
+        {"id": "o2"},  # 10:10:55 3 released, 3 bags
+        TgtgAPIError("INSUFFICIENT_STOCK", b""),  # 10:15:41 3 released, 3 bags
+        TgtgAPIError("INSUFFICIENT_STOCK", b""),  # 2 bags
+        {"id": "o3"},  # 1 bag
+    ]
+    reservations = Reservations(client)
+    reservations.reserve("531590", "Belmarket", 3, cycles=3)
+    callback = MagicMock()
+    _scan(reservations, "531590", 3, 3, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0, 1, callback=callback)
+    assert [c.args[0].cycle for c in callback.call_args_list] == [1, 2, 3]
+    assert [c.args[0].amount for c in callback.call_args_list] == [3, 3, 1]
+    assert client.create_order.call_count == 5
+    assert reservations.reservation_query == []
+
+
 def test_bags_ordered_in_a_scan_are_deducted(cycling: Reservations):
     cycling.reserve("123", "Test Item", 2, cycles=1)
     cycling.reserve("123", "Test Item", 1, cycles=2)

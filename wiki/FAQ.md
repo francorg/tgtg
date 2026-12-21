@@ -150,6 +150,9 @@ When the 2 bags are released and the available bags go from 3 to 5, it reserves 
   So with 3 bags for 3 cycles there are at most 3 cycles, even if the store has fewer bags.
 - Bags ordered in a scan are deducted from the available bags for other reservations of the same item in that scan,
   and after `SOLD_OUT` no other order for that item is sent in that scan.
+- TGTG may still list the reserved bags for a minute or so after the order, so the increase is counted
+  from the first scan after the order, not from the bags left right after it.
+  This needs a scan interval shorter than the time TGTG holds a reservation (about 4 minutes).
 - If the bags are released and someone else buys some in the same interval between two scans, the increase is too small
   and the next cycle waits for the next large enough increase.
 - If the store adds at least as many bags as you reserved while you still hold yours, they are reserved again too early.
