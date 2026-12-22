@@ -170,6 +170,8 @@ class Reservations:
                 # becomes the reference for the release instead of a computed value.
                 reservation.last_seen = None
             if reservation.amount <= 0 and reservation.cycle >= reservation.cycles:
+                if reservation.cycles > 1:
+                    log.info("%s reserved %s times, done", reservation.display_name, reservation.cycles)
                 done.append(reservation)
             elif first_of_cycle and reservation.cycle < reservation.cycles:
                 self._log_renewal(reservation)

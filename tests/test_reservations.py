@@ -330,6 +330,19 @@ def test_belmarket_log_2026_12_21():
     assert reservations.reservation_query == []
 
 
+def test_belmarket_log_2026_12_22(caplog: pytest.LogCaptureFixture):
+    """All bags ordered in every cycle: done is logged with the last order."""
+    client = MagicMock()
+    client.create_order.side_effect = [{"id": "o1"}, {"id": "o2"}, {"id": "o3"}]
+    reservations = Reservations(client)
+    reservations.reserve("531590", "Belmarket", 3, cycles=3)
+    with caplog.at_level("INFO"):
+        _scan(reservations, "531590", 3, 0, 0, 3, 0, 0, 3, 0, 0, 3)
+    assert client.create_order.call_count == 3
+    assert reservations.reservation_query == []
+    assert caplog.text.count("Belmarket reserved 3 times, done") == 1
+
+
 def test_bags_ordered_in_a_scan_are_deducted(cycling: Reservations):
     cycling.reserve("123", "Test Item", 2, cycles=1)
     cycling.reserve("123", "Test Item", 1, cycles=2)
